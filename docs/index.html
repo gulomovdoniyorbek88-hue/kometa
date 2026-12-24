@@ -252,7 +252,7 @@ function update(dt){
   for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.97;p.vy*=.97;p.life-=dt;if(p.life<=0)parts.splice(i,1)}
   for(let i=texts.length-1;i>=0;i--){const q=texts[i];q.y-=45*dt;q.life-=dt;if(q.life<=0)texts.splice(i,1)}
 
-  if(state==='menu')P.tx=W/2+Math.sin(performance.now()/900)*W*.25;
+  if(state==='menu'){P.tx=W/2+Math.sin(performance.now()/900)*W*.3;P.y=H*.94}else P.y=H*.78;
   if(state==='play'){const kd=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0);if(kd)P.tx=clamp(P.tx+kd*520*K*dt,P.r,W-P.r)}
   P.x+=(P.tx-P.x)*Math.min(1,dt*18);
   for(const p of P.trail)p.y+=sp*dt*.5;
