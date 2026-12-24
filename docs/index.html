@@ -377,15 +377,25 @@ requestAnimationFrame(loop);
 </script>
 
 <script>
-if('serviceWorker' in navigator){
-  addEventListener('load',function(){
-    navigator.serviceWorker.register('sw.js').then(function(){return navigator.serviceWorker.ready})
-      .then(function(){return caches.has(CACHE_NAME)})
-      .then(function(ok){if(ok)document.getElementById('offline').hidden=false})
-      .catch(function(){});
-  });
-}
-var CACHE_NAME='kometa-v1';
+(function(){
+  var CACHE_NAME='kometa-v1';
+  var el=document.getElementById('offline');
+  var where=navigator.standalone?' (ikonkadan ochilgan)':'';
+  function st(t,c){el.hidden=false;el.textContent=t+where;el.style.color=c;}
+  if(!('serviceWorker' in navigator)||!window.caches){
+    st("Oflayn rejim bu brauzerda ishlamaydi. Safari'da oching (Maxfiy rejimda emas).",'#ff5a7a');
+    return;
+  }
+  st('Oflayn rejim tayyorlanmoqda...','#ffd27a');
+  navigator.serviceWorker.register('sw.js')
+    .then(function(){return navigator.serviceWorker.ready})
+    .then(function(){return caches.has(CACHE_NAME)})
+    .then(function(ok){
+      if(ok)st('\u2713 Oflayn rejim tayyor: endi internetsiz ham ochiladi','#9dff8a');
+      else st("Oflayn fayllar hali saqlanmadi. Internetni yoqib, sahifani yangilang.",'#ffd27a');
+    })
+    .catch(function(e){st('Oflayn rejim xatosi: '+((e&&e.message)||e),'#ff5a7a')});
+})();
 </script>
 </body>
 </html>
