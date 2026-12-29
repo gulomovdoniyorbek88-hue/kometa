@@ -77,6 +77,11 @@ h2{margin:0;font-size:30px;font-weight:700;text-wrap:balance}
 .ico.rock{background:#2a3060;border:2px solid #7480d6;border-radius:42% 58% 50% 46%}
 .ico.boss{background:radial-gradient(circle,#ff5a7a 0 30%,#1b1030 34%);border:2px solid var(--danger);border-radius:50%}
 
+button{touch-action:manipulation}
+#rotate{position:fixed;inset:0;z-index:50;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;
+  background:var(--bg);color:var(--ink);font-size:18px;font-weight:700;padding:24px max(16px, env(safe-area-inset-right,0px)) 24px max(16px, env(safe-area-inset-left,0px))}
+#rotate .small{font-weight:500}
+@media (orientation: landscape) and (max-height: 500px){#rotate{display:flex}}
 .btn{appearance:none;border:0;border-radius:16px;padding:16px 40px;min-width:220px;font:700 19px var(--font);letter-spacing:.04em;cursor:pointer;
   color:#1b0e00;background:linear-gradient(180deg,#ffd08a,var(--comet));box-shadow:0 8px 30px rgba(255,160,60,.35)}
 .btn:active{transform:translateY(1px) scale(.98)}
@@ -104,6 +109,11 @@ h2{margin:0;font-size:30px;font-weight:700;text-wrap:balance}
 </style>
 
 <canvas id="game"></canvas>
+
+<div id="rotate">
+  <div>Telefonni tik holatda ushlang</div>
+  <div class="small">O'yin pauzada, telefonni tik holatga qaytarsangiz davom ettirasiz.</div>
+</div>
 
 <div class="hud" id="hud" hidden>
   <div>
@@ -255,12 +265,13 @@ function resize(){
   P.x=clamp(P.x,P.r,W-P.r);P.tx=P.x;
   if(!stars.length)for(let i=0;i<110;i++)stars.push({x:Math.random(),y:Math.random(),z:rnd(.2,1)});
 }
-addEventListener('resize',resize);
+const isSideways=()=>W>H&&H<500;
+addEventListener('resize',()=>{resize();if(isSideways()&&state==='play')pause()});
 resize();
 
 /* ---------- input ---------- */
 let dragging=false,lastX=0;
-cv.addEventListener('pointerdown',e=>{dragging=true;lastX=e.clientX});
+cv.addEventListener('pointerdown',e=>{dragging=true;lastX=e.clientX;if(AC&&AC.state!=='running')audioInit()});
 addEventListener('pointermove',e=>{
   if(!dragging)return;
   const dx=e.clientX-lastX;lastX=e.clientX;
@@ -278,7 +289,8 @@ addEventListener('keyup',e=>{keys[e.key]=false});
 let AC=null;
 function audioInit(){
   if(!AC){const C=window.AudioContext||window.webkitAudioContext;if(C){try{AC=new C()}catch(e){}}}
-  if(AC&&AC.state==='suspended')AC.resume();
+  // iOS leaves the context "suspended" or "interrupted" after a call, the lock screen or an app switch.
+  if(AC&&AC.state!=='running'){try{const p=AC.resume();if(p&&p.catch)p.catch(()=>{})}catch(e){}}
 }
 function tone(f,d,type,v,f2,delay){
   if(!AC||SAVE.muted)return;
@@ -336,8 +348,8 @@ function start(){
   audioInit();wake();
 }
 function pause(){if(state!=='play')return;state='pause';save();show('pause')}
-function resume(){state='play';show(null);audioInit()}
-function toMenu(){state='menu';rocks=[];gems=[];powers=[];lasers=[];bullets=[];sparks=[];boss=null;$('hud').hidden=true;updMenu();show('menu')}
+function resume(){if(isSideways())return;state='play';show(null);audioInit();wake()}
+function toMenu(){state='menu';stage=1;rocks=[];gems=[];powers=[];lasers=[];bullets=[];sparks=[];boss=null;$('hud').hidden=true;updMenu();show('menu')}
 let shopFrom='menu';
 function openShop(from){shopFrom=from;$('shopMsg').textContent='';renderShop();show('shop');audioInit()}
 $('startBtn').addEventListener('click',start);
@@ -421,7 +433,7 @@ function hitBoss(){
 }
 
 function die(){
-  state='over';
+  state='over';lasers=[];sparks=[];
   const sk=skin();
   burst(P.x,P.y,sk.c2,40);burst(P.x,P.y,'#ff5a7a',24);shake=.45;sfx('crash');
   const s=Math.floor(score);let rec=false;
