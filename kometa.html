@@ -33,6 +33,8 @@ html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);overflow:hi
 .hud .val.x2{color:var(--double)}
 .hud .mult{font-size:15px;font-weight:700;color:var(--crystal);min-height:18px;margin-top:4px}
 .hud-r{display:flex;align-items:center;gap:12px}
+.lives{display:flex;gap:2px;font-size:20px;line-height:1;color:var(--danger);font-family:system-ui,sans-serif}
+.lives .off{color:rgba(143,154,208,.35)}
 .iconbtn{pointer-events:auto;width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:rgba(10,14,40,.55);
   color:var(--ink);font:700 16px var(--font);display:grid;place-items:center;cursor:pointer}
 .iconbtn:focus-visible,.btn:focus-visible,.skin:focus-visible{outline:2px solid var(--crystal);outline-offset:3px}
@@ -106,6 +108,7 @@ button{touch-action:manipulation}
     <div class="mult" id="mult"></div>
   </div>
   <div class="hud-r">
+    <div class="lives" id="lives"></div>
     <div class="wallet"><span class="ico gem"></span><span id="runGems">0</span></div>
     <button class="iconbtn" id="pauseBtn" type="button" aria-label="Pauza">II</button>
   </div>
@@ -115,7 +118,7 @@ button{touch-action:manipulation}
   <div class="inner">
     <div class="eyebrow">Kosmik qochish</div>
     <h1>Kometa<br>Yo'li</h1>
-    <p class="lead">Barmog'ingizni chapga-o'ngga suring. Toshlar va lazerlardan qoching.</p>
+    <p class="lead">Barmog'ingizni chapga-o'ngga suring. Toshlardan qoching, sizda 3 ta jon bor.</p>
     <div class="how">
       <div><span class="ico gem"></span>Kristall: +10</div>
       <div><span class="ico rock"></span>Yaqin o'tish: +5</div>
@@ -187,14 +190,14 @@ const SKINS=[
   {id:'kamalak',name:'Kamalak', price:1000, c1:'#ffffff',c2:'#ff5ad1',glow:'255,255,255',trail:[255,255,255],rainbow:true}
 ];
 const STAGES=[
-  {name:'Yaqin orbita',         top:[12,18,54],bot:[4,5,14], star:'214,227,255'},
-  {name:'Asteroid kamari',      top:[34,16,60],bot:[8,4,18], star:'230,212,255'},
-  {name:'Qizil tumanlik',       top:[60,14,32],bot:[14,3,8], star:'255,216,204'},
-  {name:'Muz halqalari',        top:[8,44,62], bot:[2,10,16],star:'204,250,255'},
-  {name:'Qora tuynuk chekkasi', top:[22,6,38], bot:[0,0,4],  star:'255,232,255'}
+  {name:'Yaqin orbita',         top:[12,18,54],bot:[4,5,14], star:'214,227,255',neb:[[60,90,210],[140,70,210]]},
+  {name:'Asteroid kamari',      top:[34,16,60],bot:[8,4,18], star:'230,212,255',neb:[[170,70,230],[60,60,190]]},
+  {name:'Qizil tumanlik',       top:[60,14,32],bot:[14,3,8], star:'255,216,204',neb:[[230,60,90],[240,130,60]]},
+  {name:'Muz halqalari',        top:[8,44,62], bot:[2,10,16],star:'204,250,255',neb:[[40,190,210],[80,120,240]]},
+  {name:'Qora tuynuk chekkasi', top:[22,6,38], bot:[0,0,4],  star:'255,232,255',neb:[[150,50,230],[230,60,170]]}
 ];
 const POW={
-  shield:{col:'#9dff8a',rgb:'157,255,138',dur:6, label:'QALQON'},
+  shield:{col:'#9dff8a',rgb:'157,255,138',dur:8, label:'QALQON'},
   magnet:{col:'#ff6bd6',rgb:'255,107,214',dur:8, label:'MAGNIT'},
   slow:  {col:'#7aa8ff',rgb:'122,168,255',dur:5, label:'SEKIN VAQT'},
   double:{col:'#ffe066',rgb:'255,224,102',dur:10,label:'x2 OCHKO'}
@@ -223,10 +226,19 @@ const P={x:0,y:0,r:13,tx:0,trail:[]};
 let rocks=[],gems=[],powers=[],parts=[],texts=[],lasers=[],bullets=[],sparks=[];
 let boss=null,banner=null;
 let state='menu',t=0,score=0,combo=0,shake=0,spawnR=0,spawnG=0,spawnP=0,laserT=0;
-let stage=1,nextStageAt=1000,bossCount=0,runGems=0;
+let stage=1,nextStageAt=1000,bossCount=0,runGems=0,lives=3,inv=0;
+const MAX_LIVES=3;
 const fx={shield:0,magnet:0,slow:0,double:0};
 const bgTop=STAGES[0].top.slice(),bgBot=STAGES[0].bot.slice();
-let shownScore=-1,shownMult='',shownGems=-1,shownStage=0,shownX2=null;
+/* background scenery: drifting nebula clouds, one slow planet, the odd shooting star (decoration only) */
+const nebC=STAGES[0].neb.map(c=>c.slice());
+const nebs=[{x:.2,y:.15,r:.75},{x:.85,y:.6,r:.65},{x:.35,y:1.05,r:.7}];
+let planet=null,shootT=3,shoot=null;
+function newPlanet(first){
+  const r=rnd(40,85)*K;
+  planet={x:rnd(r*.2,W-r*.2),y:first?rnd(H*.12,H*.45):-r*2.2,r,hue:Math.floor(rnd(0,360)),ring:Math.random()<.55,tilt:rnd(-.35,.35)};
+}
+let shownScore=-1,shownMult='',shownGems=-1,shownStage=0,shownX2=null,shownLives=-1;
 
 function mkProbe(side){
   const d=document.createElement('div');
@@ -247,6 +259,7 @@ function resize(){
   if(!P.x)P.x=W/2;
   P.x=clamp(P.x,P.r,W-P.r);P.tx=P.x;
   if(!stars.length)for(let i=0;i<110;i++)stars.push({x:Math.random(),y:Math.random(),z:rnd(.2,1)});
+  if(!planet)newPlanet(true);
 }
 const isSideways=()=>W>H&&H<500;
 addEventListener('resize',()=>{resize();if(isSideways()&&state==='play')pause()});
@@ -304,6 +317,7 @@ function sfx(k,c){
   else if(k==='hit')tone(240,.12,'square',.08,110);
   else if(k==='bossIn'){tone(110,.9,'sawtooth',.07,70);tone(82,1,'sine',.12)}
   else if(k==='bossDie'){noise(1,.6);tone(130,.9,'sawtooth',.08,30);tone(660,.4,'triangle',.1,1320,.25)}
+  else if(k==='hurt'){noise(.25,.35);tone(260,.3,'square',.07,120)}
   else if(k==='buy'){tone(880,.1,'triangle',.12,1320);tone(1320,.2,'triangle',.1,1760,.09)}
 }
 function setMuteLabel(){$('muteBtn').textContent='Ovoz: '+(SAVE.muted?"o'chiq":'yoniq')}
@@ -320,11 +334,11 @@ function updMenu(){$('menuBest').textContent=SAVE.best;$('menuGems').textContent
 updMenu();
 function start(){
   rocks=[];gems=[];powers=[];parts=[];texts=[];lasers=[];bullets=[];sparks=[];boss=null;
-  t=0;score=0;combo=0;shake=0;spawnR=.7;spawnG=1.2;spawnP=8;laserT=4;
+  t=0;score=0;combo=0;shake=0;spawnR=1.5;spawnG=1.2;spawnP=6;laserT=4;lives=MAX_LIVES;inv=0;
   stage=1;nextStageAt=1000;bossCount=0;runGems=0;
   for(const k in fx)fx[k]=0;
   for(let i=0;i<3;i++){bgTop[i]=STAGES[0].top[i];bgBot[i]=STAGES[0].bot[i]}
-  shownScore=-1;shownMult='';shownGems=-1;shownStage=0;shownX2=null;
+  shownScore=-1;shownMult='';shownGems=-1;shownStage=0;shownX2=null;shownLives=-1;
   banner={title:'1-BOSQICH',sub:STAGES[0].name,life:2.6,max:2.6,col:'#ffd27a'};
   P.x=P.tx=W/2;P.trail=[];
   state='play';show(null);$('hud').hidden=false;
@@ -376,28 +390,35 @@ function renderShop(){
 }
 
 /* ---------- spawning ---------- */
-function speed(){return Math.min(560,170+t*7)*K}
+function speed(){return Math.min(430,150+t*4.5)*K}
 function spawnRock(v){
-  const r=rnd(14,36)*K*(t>40?rnd(1,1.25):1),vs=[];
+  const r=rnd(12,30)*K*(t>60?rnd(1,1.2):1),vs=[];
   for(let i=0;i<9;i++)vs.push(rnd(.75,1.1));
   let kind='rock';const q=Math.random();
-  if(stage>=4&&q<.16)kind='hunter';
-  else if(stage>=2&&q<.4)kind='zig';
+  if(stage>=5&&q<.12)kind='hunter';
+  else if(stage>=2&&q<.3)kind='zig';
   const rr=kind==='hunter'?r*.7:r;
   const x=rnd(rr,W-rr);
   rocks.push({kind,x,bx:x,amp:rnd(40,90)*K,ph:rnd(0,6.3),y:-rr,r:rr,vx:kind==='rock'?rnd(-30,30)*K:0,
     vy:v*rnd(.8,1.25)*(kind==='zig'?.85:1),rot:rnd(0,6.3),vr:rnd(-2,2),v:vs,passed:false});
 }
-function spawnGem(v){const r=9*K;gems.push({x:rnd(r*2,W-r*2),y:-r,r,vy:v*.9,ph:rnd(0,6)})}
+function spawnGem(v){
+  const r=9*K;let x=rnd(r*2,W-r*2);
+  for(let k=0;k<8;k++){ // keep new crystals away from meteors near the top
+    const cx=rnd(r*2,W-r*2);
+    if(rocks.every(a=>a.y>160*K||Math.abs(a.x-cx)>a.r+r+24*K)){x=cx;break}
+  }
+  gems.push({x,y:-r,r,vy:v*.9,ph:rnd(0,6)});
+}
 function spawnPow(v){const r=12*K;powers.push({type:POW_BAG[Math.floor(Math.random()*POW_BAG.length)],x:rnd(r*2,W-r*2),y:-r,r,vy:v*.75,ph:0})}
-function addLaser(x){lasers.push({x:clamp(x,16*K,W-16*K),w:22*K,phase:'warn',t:1.1,beep:0})}
+function addLaser(x){lasers.push({x:clamp(x,16*K,W-16*K),w:22*K,phase:'warn',t:1.6,beep:0})}
 function burst(x,y,col,n){for(let i=0;i<n;i++){const a=rnd(0,6.3),s=rnd(60,320)*K;parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:rnd(.4,.9),max:.9,col,sz:rnd(1.5,3.5)*K})}}
 function addText(x,y,s,col){texts.push({x:clamp(x,70,W-70),y,s,col,life:.9})}
 
 function startBoss(){
   const r=46*K,vs=[];
   for(let i=0;i<14;i++)vs.push(rnd(.86,1.08));
-  const hp=10+bossCount*4;
+  const hp=8+bossCount*3;
   boss={x:W/2,y:-r*2,ty:Math.max(H*.24,SAFE_T+165),r,hp,max:hp,ph:0,fireT:2.4,laserT:6,flash:0,v:vs,rot:0};
   lasers=[];
   banner={title:'BOSS: QORA YADRO',sub:"Kristall yig'ing: ular bossga uriladi",life:3.2,max:3.2,col:'#ff7a9a'};
@@ -413,6 +434,15 @@ function hitBoss(){
   bullets=[];lasers=[];sparks=[];bossCount++;
   nextStageAt=Math.max(nextStageAt,score+500);
   sfx('bossDie');save();
+}
+
+// Lose one life; returns true when that was the last one and the run is over.
+function hurt(){
+  lives--;combo=0;
+  if(lives<=0){die();return true}
+  inv=2;shake=.3;burst(P.x,P.y,'#ff5a7a',18);sfx('hurt');
+  addText(P.x,P.y-40*K,'-1 JON','#ff5a7a');
+  return false;
 }
 
 function die(){
@@ -438,7 +468,18 @@ function update(dt){
   for(let i=texts.length-1;i>=0;i--){const q=texts[i];q.y-=45*dt;q.life-=dt;if(q.life<=0)texts.splice(i,1)}
   if(banner){banner.life-=dt;if(banner.life<=0)banner=null}
   const th=theme(stage),bk=Math.min(1,dt*1.2);
-  for(let i=0;i<3;i++){bgTop[i]+=(th.top[i]-bgTop[i])*bk;bgBot[i]+=(th.bot[i]-bgBot[i])*bk}
+  for(let i=0;i<3;i++){
+    bgTop[i]+=(th.top[i]-bgTop[i])*bk;bgBot[i]+=(th.bot[i]-bgBot[i])*bk;
+    for(let j=0;j<2;j++)nebC[j][i]+=(th.neb[j][i]-nebC[j][i])*bk;
+  }
+  for(const n of nebs){n.y+=sp*dt*.03/H;if(n.y-n.r>1.2){n.y=-n.r;n.x=Math.random()}}
+  if(planet){planet.y+=sp*dt*.06;if(planet.y-planet.r*2.2>H)newPlanet(false)}
+  shootT-=dt;
+  if(shootT<=0){
+    shootT=rnd(4,9);const left=Math.random()<.5;
+    shoot={x:left?rnd(-40,W*.3):rnd(W*.7,W+40),y:rnd(0,H*.35),vx:(left?1:-1)*rnd(520,720)*K,vy:rnd(160,260)*K,life:.8};
+  }
+  if(shoot){shoot.x+=shoot.vx*dt;shoot.y+=shoot.vy*dt;shoot.life-=dt;if(shoot.life<=0)shoot=null}
 
   if(state==='menu'){P.tx=W/2+Math.sin(performance.now()/900)*W*.3;P.y=H*.94}else P.y=H*.78;
   if(state==='play'){const kd=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0);if(kd)P.tx=clamp(P.tx+kd*520*K*dt,P.r,W-P.r)}
@@ -452,6 +493,7 @@ function update(dt){
   if(state!=='play')return;
 
   for(const k in fx)if(fx[k]>0)fx[k]=Math.max(0,fx[k]-dt);
+  if(inv>0)inv=Math.max(0,inv-dt);
   t+=wdt;
   const mul=fx.double>0?2:1;
   score+=wdt*12*(1+t/45)*mul;
@@ -463,10 +505,10 @@ function update(dt){
   }
 
   const v=speed();
-  spawnR-=wdt;if(spawnR<=0){spawnRock(v);spawnR=Math.max(.22,.85-t*.011)*rnd(.7,1.3)*(boss?2.4:1)}
-  spawnG-=wdt;if(spawnG<=0){spawnGem(v);spawnG=boss?rnd(.45,.8):rnd(1,2.2)}
-  spawnP-=wdt;if(spawnP<=0){spawnPow(v);spawnP=rnd(9,14)}
-  if(stage>=3&&!boss){laserT-=wdt;if(laserT<=0){addLaser(P.x+rnd(-90,90)*K);laserT=Math.max(2.5,rnd(5,8)-stage*.3)}}
+  spawnR-=wdt;if(spawnR<=0){spawnRock(v);spawnR=Math.max(.36,1-t*.007)*rnd(.75,1.25)*(boss?2.6:1)}
+  spawnG-=wdt;if(spawnG<=0){spawnGem(v);spawnG=boss?rnd(.45,.8):rnd(1,2)}
+  spawnP-=wdt;if(spawnP<=0){spawnPow(v);spawnP=rnd(7,11)}
+  if(stage>=4&&!boss){laserT-=wdt;if(laserT<=0){addLaser(P.x+rnd(-90,90)*K);laserT=Math.max(4,rnd(7,10)-stage*.2)}}
 
   for(let i=rocks.length-1;i>=0;i--){
     const a=rocks[i];a.ph+=wdt*2.4;
@@ -475,9 +517,11 @@ function update(dt){
     else{a.x+=a.vx*wdt;if((a.x<a.r&&a.vx<0)||(a.x>W-a.r&&a.vx>0))a.vx*=-1}
     a.y+=a.vy*wdt;a.rot+=a.vr*wdt;
     const d=Math.hypot(a.x-P.x,a.y-P.y);
-    if(d<a.r*.82+P.r*.75){
+    if(d<a.r*.75+P.r*.6&&(fx.shield>0||inv<=0)){
       if(fx.shield>0){burst(a.x,a.y,'#9aa3e0',18);score+=5*mul;addText(a.x,a.y,'+'+5*mul,'#9dff8a');sfx('smash');shake=.15;rocks.splice(i,1);continue}
-      die();return;
+      burst(a.x,a.y,'#9aa3e0',14);rocks.splice(i,1);
+      if(hurt())return;
+      continue;
     }
     if(!a.passed&&a.y>P.y){a.passed=true;if(d<a.r+P.r+22*K){score+=5*mul;addText(P.x,P.y-34*K,'YAQIN! +'+5*mul,'#ffd27a');sfx('near')}}
     if(a.y-a.r>H)rocks.splice(i,1);
@@ -510,16 +554,18 @@ function update(dt){
     const L=lasers[i];L.t-=wdt;
     if(L.phase==='warn'){L.beep-=wdt;if(L.beep<=0){sfx('warn');L.beep=.28}if(L.t<=0){L.phase='on';L.t=.45;sfx('laser')}}
     else{
-      if(Math.abs(P.x-L.x)<L.w/2+P.r*.6&&fx.shield<=0){die();return}
+      if(Math.abs(P.x-L.x)<L.w/2+P.r*.5&&fx.shield<=0&&inv<=0){if(hurt())return}
       if(L.t<=0)lasers.splice(i,1);
     }
   }
 
   for(let i=bullets.length-1;i>=0;i--){
     const b=bullets[i];b.x+=b.vx*wdt;b.y+=b.vy*wdt;
-    if(Math.hypot(b.x-P.x,b.y-P.y)<b.r+P.r*.75){
-      if(fx.shield>0){burst(b.x,b.y,'#ffb38a',8);bullets.splice(i,1);continue}
-      die();return;
+    if(Math.hypot(b.x-P.x,b.y-P.y)<b.r+P.r*.6&&(fx.shield>0||inv<=0)){
+      bullets.splice(i,1);
+      if(fx.shield>0){burst(b.x,b.y,'#ffb38a',8);continue}
+      if(hurt())return;
+      continue;
     }
     if(b.y>H+20||b.y<-40||b.x<-20||b.x>W+20)bullets.splice(i,1);
   }
@@ -544,11 +590,11 @@ function updBoss(dt,wdt){
   if(b.y<b.ty-12)return;
   b.fireT-=wdt;
   if(b.fireT<=0){
-    const n=3+Math.min(bossCount,3),base=Math.atan2(P.y-b.y,P.x-b.x),spd=230*K*(1+bossCount*.12);
+    const n=3+Math.min(bossCount,2),base=Math.atan2(P.y-b.y,P.x-b.x),spd=190*K*(1+bossCount*.08);
     for(let i=0;i<n;i++){const a=base+(i-(n-1)/2)*.2;bullets.push({x:b.x,y:b.y+b.r*.6,vx:Math.cos(a)*spd,vy:Math.sin(a)*spd,r:6*K})}
-    sfx('fire');b.fireT=rnd(1.5,2.3);
+    sfx('fire');b.fireT=rnd(2.2,3);
   }
-  b.laserT-=wdt;if(b.laserT<=0){addLaser(P.x);b.laserT=rnd(5,7)}
+  b.laserT-=wdt;if(b.laserT<=0){addLaser(P.x);b.laserT=rnd(7,9)}
 }
 
 /* ---------- draw ---------- */
@@ -570,6 +616,25 @@ function drawPow(type,x,y,r){
   else{ctx.font='700 '+Math.round(r*.95)+'px '+FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('x2',x,y+1);ctx.textBaseline='alphabetic'}
   ctx.lineCap='butt';
 }
+function drawPlanet(p){
+  const h=p.hue;
+  ctx.save();ctx.globalAlpha=.6;
+  const ring=(from,to,a)=>{
+    ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.tilt);
+    ctx.strokeStyle='hsla('+h+',45%,75%,'+a+')';ctx.lineWidth=p.r*.13;
+    ctx.beginPath();ctx.ellipse(0,0,p.r*1.75,p.r*.42,0,from,to);ctx.stroke();ctx.restore();
+  };
+  if(p.ring)ring(Math.PI,Math.PI*2,.35);               // back half of the ring, behind the planet
+  const g=ctx.createRadialGradient(p.x-p.r*.4,p.y-p.r*.4,p.r*.1,p.x,p.y,p.r);
+  g.addColorStop(0,'hsl('+h+',45%,62%)');g.addColorStop(.7,'hsl('+h+',40%,28%)');g.addColorStop(1,'hsl('+h+',40%,10%)');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,7);ctx.fill();
+  ctx.save();ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,7);ctx.clip();
+  ctx.fillStyle='hsla('+h+',55%,78%,.12)';
+  for(let i=-2;i<=2;i++)ctx.fillRect(p.x-p.r,p.y+i*p.r*.34-p.r*.05,p.r*2,p.r*.1);
+  ctx.restore();
+  if(p.ring)ring(0,Math.PI,.55);                        // front half, over the planet
+  ctx.restore();
+}
 function draw(){
   const now=performance.now();
   ctx.save();
@@ -577,11 +642,23 @@ function draw(){
   const bg=ctx.createLinearGradient(0,0,0,H);
   bg.addColorStop(0,'rgb('+bgTop.map(Math.round).join(',')+')');bg.addColorStop(1,'rgb('+bgBot.map(Math.round).join(',')+')');
   ctx.fillStyle=bg;ctx.fillRect(-20,-20,W+40,H+40);
+  ctx.globalCompositeOperation='lighter';
+  const big=Math.max(W,H)*.6;
+  nebs.forEach((n,i)=>glow(n.x*W,n.y*H,n.r*big,nebC[i%2].map(Math.round).join(','),.26));
+  ctx.globalCompositeOperation='source-over';
   const stretch=state==='play'?1+speed()*(fx.slow>0?.5:1)/260:1;
   ctx.fillStyle='rgb('+theme(stage).star+')';
   for(const s of stars){ctx.globalAlpha=.2+s.z*.6;const sz=s.z*1.6*K;ctx.fillRect(s.x*W,s.y*H,sz,sz*(1+(stretch-1)*s.z))}
   ctx.globalAlpha=1;
+  if(planet)drawPlanet(planet);
+  if(shoot){
+    const a=clamp(shoot.life/.8,0,1);
+    const g=ctx.createLinearGradient(shoot.x,shoot.y,shoot.x-shoot.vx*.12,shoot.y-shoot.vy*.12);
+    g.addColorStop(0,'rgba(255,255,255,'+(.8*a).toFixed(3)+')');g.addColorStop(1,'rgba(255,255,255,0)');
+    ctx.strokeStyle=g;ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(shoot.x,shoot.y);ctx.lineTo(shoot.x-shoot.vx*.12,shoot.y-shoot.vy*.12);ctx.stroke();
+  }
 
+  const drawPickups=()=>{
   for(const q of powers)drawPow(q.type,q.x,q.y,q.r*(1+Math.sin(q.ph)*.1));
   for(const g of gems){
     const s=g.r*(1+Math.sin(g.ph)*.1);
@@ -591,6 +668,7 @@ function draw(){
     ctx.fillStyle='rgba(255,255,255,.75)';ctx.beginPath();ctx.moveTo(0,-s);ctx.lineTo(s*.28,-s*.1);ctx.lineTo(0,0);ctx.lineTo(-s*.28,-s*.1);ctx.closePath();ctx.fill();
     ctx.restore();
   }
+  };
 
   for(const L of lasers){
     if(L.phase==='warn'){
@@ -622,6 +700,8 @@ function draw(){
     if(a.kind==='hunter'){ctx.globalCompositeOperation='lighter';glow(a.x,a.y,a.r*1.8,'255,90,122',.25);ctx.globalCompositeOperation='source-over'}
   }
 
+  drawPickups(); // crystals and power-ups sit on top of meteors so they are never hidden
+
   if(boss){
     const b=boss;
     ctx.globalCompositeOperation='lighter';glow(b.x,b.y,b.r*2.4,'255,70,110',.3);ctx.globalCompositeOperation='source-over';
@@ -650,6 +730,8 @@ function draw(){
 
   if(state!=='over'){
     const sk=skin(),n=P.trail.length,hue=(now/6)%360;
+    ctx.save();
+    if(inv>0&&Math.floor(now/90)%2)ctx.globalAlpha=.3; // blink while protected after a hit
     if(fx.magnet>0&&state==='play'){ctx.strokeStyle='rgba(255,107,214,'+(.12+Math.sin(now/200)*.05).toFixed(3)+')';ctx.lineWidth=2;ctx.beginPath();ctx.arc(P.x,P.y,190*K,0,7);ctx.stroke()}
     ctx.globalCompositeOperation='lighter';
     for(let i=n-1;i>=0;i--){
@@ -666,6 +748,7 @@ function draw(){
     if(fx.shield>0&&!(fx.shield<1.5&&Math.floor(fx.shield*8)%2)){
       ctx.strokeStyle='rgba(157,255,138,.9)';ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(P.x,P.y,P.r*2,0,7);ctx.stroke();
     }
+    ctx.restore();
   }
 
   ctx.globalCompositeOperation='lighter';
@@ -706,13 +789,18 @@ function hud(){
   if(m!==shownMult){shownMult=m;$('mult').textContent=m}
   if(runGems!==shownGems){shownGems=runGems;$('runGems').textContent=runGems}
   if(stage!==shownStage){shownStage=stage;$('stg').textContent=stage+'-bosqich'}
+  if(lives!==shownLives){
+    shownLives=lives;let h='';
+    for(let i=0;i<MAX_LIVES;i++)h+='<span'+(i<lives?'':' class="off"')+'>♥</span>';
+    $('lives').innerHTML=h;$('lives').setAttribute('aria-label',lives+' ta jon');
+  }
 }
 
 if(/[?&]debug\b/.test(location.search))window.KDBG={fx,
   setScore:v=>{score=v},startBoss,get state(){return state},get boss(){return boss},get stage(){return stage},
   get counts(){return {rocks:rocks.length,lasers:lasers.length,bullets:bullets.length,sparks:sparks.length,gems:gems.length}},
   god:on=>{fx.shield=on?9999:0},step:(n,dt)=>{for(let i=0;i<n&&state==='play';i++)update(dt||1/60)},
-  get run(){return {score:Math.floor(score),runGems,bossCount,wallet:SAVE.gems}}};
+  get run(){return {score:Math.floor(score),runGems,bossCount,wallet:SAVE.gems,lives,t:+t.toFixed(1)}}};
 
 let last=performance.now();
 function loop(now){
