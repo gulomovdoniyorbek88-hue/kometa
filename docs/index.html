@@ -89,6 +89,10 @@ button{touch-action:manipulation}
 .btn:active{transform:translateY(1px) scale(.98)}
 .btn.ghost{background:transparent;color:var(--ink);border:1px solid rgba(143,154,208,.45);box-shadow:none}
 .btn.sm{min-width:0;padding:11px 20px;font-size:15px}
+.btn.cost{display:inline-flex;align-items:center;justify-content:center;gap:10px;font-variant-numeric:tabular-nums}
+.btn.cost .ico.gem{width:13px;height:13px;background:#0b3a44;box-shadow:none}
+.btn:disabled{opacity:.4;cursor:default;transform:none}
+.timer{font-size:60px;font-weight:700;line-height:1;color:var(--comet);font-variant-numeric:tabular-nums}
 .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 .stats{display:flex;gap:18px;align-items:center;justify-content:center;color:var(--dim);font-size:15px;font-variant-numeric:tabular-nums}
 .stats b{color:var(--ink)}
@@ -143,6 +147,7 @@ button{touch-action:manipulation}
       <div><span class="ico ring" style="--c:var(--slow)"></span>Sekin vaqt</div>
       <div><span class="ico ring" style="--c:var(--double)"></span>x2 ochko</div>
       <div class="wide"><span class="ico boss"></span>Har 3-bosqichda boss: kristall yig'ib, unga uring</div>
+      <div class="wide"><span class="ico ring" style="--c:var(--danger)"></span>Jon tugasa, kristall evaziga davom eting</div>
     </div>
     <button class="btn" id="startBtn" type="button">Boshlash</button>
     <div class="row">
@@ -171,6 +176,19 @@ button{touch-action:manipulation}
     <h2>Pauza</h2>
     <button class="btn" id="resumeBtn" type="button">Davom etish</button>
     <button class="btn ghost" id="toMenuBtn" type="button">Menyuga qaytish</button>
+  </div>
+</section>
+
+<section class="screen" id="cont" hidden>
+  <div class="inner">
+    <div class="eyebrow" style="color:var(--danger)">Jonlar tugadi</div>
+    <h2>Davom ettirasizmi?</h2>
+    <div class="timer" id="contTimer" aria-live="polite">6</div>
+    <p class="small" style="margin:0">Kristall evaziga 1 ta jon bilan shu joydan davom etasiz. Atrofingizdagi toshlar tozalanadi.</p>
+    <button class="btn cost" id="contYes" type="button">Davom etish <span class="ico gem"></span><span id="contCost">30</span></button>
+    <div class="stats"><span>Sizda:</span><span class="wallet"><span class="ico gem"></span><span id="contGems">0</span></span></div>
+    <div class="msg" id="contMsg"></div>
+    <button class="btn ghost" id="contNo" type="button">Yo'q, tugatish</button>
   </div>
 </section>
 
@@ -245,6 +263,8 @@ let boss=null,banner=null;
 let state='menu',t=0,score=0,combo=0,shake=0,spawnR=0,spawnG=0,spawnP=0,laserT=0;
 let stage=1,nextStageAt=1000,bossCount=0,runGems=0,lives=3,inv=0;
 const MAX_LIVES=3;
+let continues=0,contT=0,contLock=0,contShown=-1;
+const contCost=()=>30*Math.pow(2,continues); // 30, 60, 120... crystals per continue in one run
 const fx={shield:0,magnet:0,slow:0,double:0};
 const bgTop=STAGES[0].top.slice(),bgBot=STAGES[0].bot.slice();
 /* background scenery: drifting nebula clouds, one slow planet, the odd shooting star (decoration only) */
@@ -346,13 +366,13 @@ let lock=null;
 function wake(){try{if(navigator.wakeLock&&!lock)navigator.wakeLock.request('screen').then(l=>{lock=l;l.addEventListener('release',()=>lock=null)}).catch(()=>{})}catch(e){}}
 
 /* ---------- screens ---------- */
-function show(id){['menu','pause','over','shop'].forEach(s=>$(s).hidden=s!==id)}
+function show(id){['menu','pause','over','shop','cont'].forEach(s=>$(s).hidden=s!==id)}
 function updMenu(){$('menuBest').textContent=SAVE.best;$('menuGems').textContent=SAVE.gems}
 updMenu();
 function start(){
   rocks=[];gems=[];powers=[];parts=[];texts=[];lasers=[];bullets=[];sparks=[];boss=null;
   t=0;score=0;combo=0;shake=0;spawnR=1.5;spawnG=1.2;spawnP=6;laserT=4;lives=MAX_LIVES;inv=0;
-  stage=1;nextStageAt=1000;bossCount=0;runGems=0;
+  stage=1;nextStageAt=1000;bossCount=0;runGems=0;continues=0;
   for(const k in fx)fx[k]=0;
   for(let i=0;i<3;i++){bgTop[i]=STAGES[0].top[i];bgBot[i]=STAGES[0].bot[i]}
   shownScore=-1;shownMult='';shownGems=-1;shownStage=0;shownX2=null;shownLives=-1;
@@ -456,23 +476,55 @@ function hitBoss(){
 // Lose one life; returns true when that was the last one and the run is over.
 function hurt(){
   lives--;combo=0;
-  if(lives<=0){die();return true}
+  if(lives<=0){offerContinue();return true}
   inv=2;shake=.3;burst(P.x,P.y,'#ff5a7a',18);sfx('hurt');
   addText(P.x,P.y-40*K,'-1 JON','#ff5a7a');
   return false;
 }
 
-function die(){
-  state='over';lasers=[];sparks=[];
+// Last life gone: freeze the run and offer to keep going for crystals.
+function offerContinue(){
+  state='cont';lasers=[];sparks=[];
   const sk=skin();
   burst(P.x,P.y,sk.c2,40);burst(P.x,P.y,'#ff5a7a',24);shake=.45;sfx('crash');
+  save();
+  const cost=contCost(),can=SAVE.gems>=cost;
+  $('contCost').textContent=cost;$('contGems').textContent=SAVE.gems;
+  $('contYes').disabled=!can;
+  $('contMsg').textContent=can?'':"Kristall yetmaydi: yana "+(cost-SAVE.gems)+" ta kerak";
+  contT=6.5;contLock=1;contShown=-1;
+  $('hud').hidden=true;
+  setTimeout(()=>{if(state==='cont')show('cont')},500);
+}
+function tickCont(dt){
+  contLock=Math.max(0,contLock-dt);
+  contT-=dt;
+  const c=Math.max(0,Math.min(6,Math.ceil(contT)));
+  if(c!==contShown){contShown=c;$('contTimer').textContent=c}
+  if(contT<=0)die();
+}
+function acceptContinue(){
+  if(state!=='cont'||contLock>0)return;
+  const cost=contCost();if(SAVE.gems<cost)return;
+  SAVE.gems-=cost;continues++;save();
+  lives=1;inv=3;shownLives=-1;
+  bullets=[];lasers=[];
+  rocks=rocks.filter(a=>Math.hypot(a.x-P.x,a.y-P.y)>240*K); // clear the space around the comet
+  state='play';show(null);$('hud').hidden=false;audioInit();
+  sfx('power');addText(P.x,P.y-40*K,'DAVOM!','#9dff8a');
+}
+$('contYes').addEventListener('click',acceptContinue);
+$('contNo').addEventListener('click',()=>{if(state==='cont'&&contLock<=0)die()});
+
+function die(){
+  state='over';lasers=[];sparks=[];
   const s=Math.floor(score);let rec=false;
   if(s>SAVE.best){SAVE.best=s;rec=true}
   save();
   $('finalScore').textContent=s;$('finalBest').textContent=SAVE.best;$('newRec').hidden=!rec;
   $('finalGems').textContent=runGems;$('finalStage').textContent=stage+'-bosqich';
   $('hud').hidden=true;
-  setTimeout(()=>{if(state==='over')show('over')},750);
+  show('over');
 }
 
 /* ---------- update ---------- */
@@ -506,6 +558,7 @@ function update(dt){
   if(skin().spark&&state!=='over'&&Math.random()<dt*22)
     parts.push({x:P.x+rnd(-P.r,P.r),y:P.y+rnd(-P.r,P.r),vx:rnd(-30,30)*K,vy:rnd(40,130)*K,life:.5,max:.5,col:'#ffe27a',sz:rnd(1,2.5)*K});
 
+  if(state==='cont'){tickCont(dt);return}
   if(state==='over'){for(const a of rocks){a.y+=a.vy*dt*.25;a.rot+=a.vr*dt}return}
   if(state!=='play')return;
 
@@ -816,8 +869,9 @@ function hud(){
 if(/[?&]debug\b/.test(location.search))window.KDBG={fx,
   setScore:v=>{score=v},startBoss,get state(){return state},get boss(){return boss},get stage(){return stage},
   get counts(){return {rocks:rocks.length,lasers:lasers.length,bullets:bullets.length,sparks:sparks.length,gems:gems.length}},
-  god:on=>{fx.shield=on?9999:0},step:(n,dt)=>{for(let i=0;i<n&&state==='play';i++)update(dt||1/60)},
-  get run(){return {score:Math.floor(score),runGems,bossCount,wallet:SAVE.gems,lives,t:+t.toFixed(1)}}};
+  god:on=>{fx.shield=on?9999:0},step:(n,dt)=>{for(let i=0;i<n&&(state==='play'||state==='cont');i++)update(dt||1/60)},
+  get run(){return {score:Math.floor(score),runGems,bossCount,wallet:SAVE.gems,lives,continues,t:+t.toFixed(1)}},
+  addGems:n=>{SAVE.gems+=n}};
 
 let last=performance.now();
 function loop(now){
